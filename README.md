@@ -146,6 +146,11 @@ print(diarized.plainText)      // "Speaker 1: …\nSpeaker 2: …"
 
 // Or just the raw turns ("who spoke when")
 let turns = try await Diarizer.diarize(audioURL: url)
+
+// Several files as one recording: a speaker has one number in all of them,
+// and a recording of one voice alone finds that voice among them.
+let shared = try await Diarizer.diarize(audioURLs: [a, b], reference: myVoice)
+shared.files[1].filter { $0.speaker == shared.me }
 ```
 
 ### From a Remote URL

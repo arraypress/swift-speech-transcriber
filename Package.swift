@@ -64,6 +64,10 @@ let package = Package(
             ]
         ),
         .testTarget(
+            name: "DiarizerTests",
+            dependencies: ["Diarizer", "SpeechTranscriber"]
+        ),
+        .testTarget(
             name: "SpeechTranscriberTests",
             dependencies: ["SpeechTranscriber"],
             resources: [

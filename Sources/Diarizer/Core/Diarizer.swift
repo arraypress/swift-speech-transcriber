@@ -43,16 +43,18 @@ public enum Diarizer {
         guard FileManager.default.fileExists(atPath: audioURL.path) else {
             throw DiarizationError.audioFileNotFound
         }
+        _ = progress // model-download progress is reported by SpeakerKit internally; reserved here.
+        return try await turns(in: try DiarizerAudioLoader.samples(from: audioURL))
+    }
 
-        let samples = try DiarizerAudioLoader.samples(from: audioURL)
-
+    /// Who spoke when in mono 16 kHz samples.
+    static func turns(in samples: [Float]) async throws -> [SpeakerTurn] {
         let speakerKit: SpeakerKit
         do {
             speakerKit = try await SpeakerKit()
         } catch {
             throw DiarizationError.modelLoadFailed(error.localizedDescription)
         }
-        _ = progress // model-download progress is reported by SpeakerKit internally; reserved here.
 
         let result: DiarizationResult
         do {
@@ -87,8 +89,17 @@ public enum Diarizer {
         progress: (@Sendable (Double) -> Void)? = nil
     ) async throws -> DiarizedTranscript {
 
-        let turns = try await diarize(audioURL: audioURL, progress: progress)
+        labelled(transcript, turns: try await diarize(audioURL: audioURL, progress: progress))
+    }
 
+    /// Labels a ``Transcript`` from speaker turns already found: each segment
+    /// gets the speaker whose turn overlaps it most.
+    ///
+    /// - Parameters:
+    ///   - transcript: A transcript produced by either engine.
+    ///   - turns: Who spoke when, in the transcript's own time.
+    /// - Returns: A ``DiarizedTranscript`` with per-segment speakers.
+    public static func labelled(_ transcript: Transcript, turns: [SpeakerTurn]) -> DiarizedTranscript {
         let labelled = transcript.segments.map { segment in
             DiarizedSegment(
                 speaker: bestSpeaker(start: segment.start, end: segment.end, turns: turns),
@@ -113,34 +124,5 @@ public enum Diarizer {
             }
         }
         return best
-    }
-}
-
-/// Errors that can occur during diarization.
-public enum DiarizationError: Error, LocalizedError, Equatable, Sendable {
-
-    /// The provided file URL does not point to an existing file.
-    case audioFileNotFound
-
-    /// The audio could not be loaded or resampled.
-    case audioLoadFailed(String)
-
-    /// The SpeakerKit models failed to load or download.
-    case modelLoadFailed(String)
-
-    /// Diarization failed while processing the audio.
-    case diarizationFailed(String)
-
-    public var errorDescription: String? {
-        switch self {
-        case .audioFileNotFound:
-            return "The audio file could not be found."
-        case .audioLoadFailed(let message):
-            return "The audio could not be loaded: \(message)"
-        case .modelLoadFailed(let message):
-            return "Speaker models failed to load: \(message)"
-        case .diarizationFailed(let message):
-            return "Diarization failed: \(message)"
-        }
     }
 }
