@@ -42,11 +42,13 @@ dependencies: [
 ]
 ```
 
-The package vends **three library products** — depend on whichever you need:
+The package vends **five library products** — depend on whichever you need:
 
 - **`SpeechTranscriber`** — the Apple `SpeechAnalyzer` engine. **Zero dependencies.**
 - **`WhisperTranscriber`** — the Whisper engine (pulls in WhisperKit). Returns the same `Transcript` type.
 - **`Diarizer`** — speaker diarization (pulls in SpeakerKit). Labels an existing `Transcript` with who spoke.
+- **`ParakeetTranscriber`** — NVIDIA Parakeet on the Neural Engine (pulls in FluidAudio). Fast.
+- **`MLXTranscriber`** — the newest open models on the GPU (pulls in mlx-audio-swift): **Qwen3-ASR 1.7B**, **Cohere Transcribe** and **IBM Granite Speech 5.0**, all Apache-2.0 and ahead of Whisper large-v3 on the 2026 Open ASR leaderboard. Same `Transcript` type.
 
 ## Usage
 
@@ -111,6 +113,20 @@ func transcribe(_ url: URL, using engine: Engine) async throws -> Transcript {
     }
 }
 ```
+
+### MLX Engine: Qwen3-ASR, Cohere, Granite (optional)
+
+```swift
+import MLXTranscriber
+
+let transcript = try await MLXTranscriber.transcribe(audioURL: url, model: .qwen3)  // or .cohere, .granite
+try await MLXTranscriber.install(.granite)        // fetch ahead of time
+MLXTranscriber.isInstalled(.cohere)              // weights on disk?
+```
+
+Long recordings are cut into windows of at most 30 seconds at the quietest moment near each
+limit, and each window becomes a timed segment. The executable needs MLX's Metal library: ship
+the `mlx-swift_Cmlx.bundle` SwiftPM builds beside it.
 
 ### Whisper: Live Microphone
 
