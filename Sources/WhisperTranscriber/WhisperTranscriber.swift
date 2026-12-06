@@ -46,6 +46,16 @@ public enum WhisperTranscriber {
     ///   - progress: An optional progress callback.
     /// - Throws: ``TranscriptionError``.
     /// - Returns: A ``Transcript`` of timestamped segments.
+    /// Loads a model into memory now, so the next transcription in this
+    /// process starts at once instead of paying the load (several seconds for
+    /// turbo, more for large-v3).
+    ///
+    /// Made for dictation: start it as recording starts and the load overlaps
+    /// the speech. The pipeline is kept for later calls with the same model.
+    public static func preload(model: WhisperModel = .auto, useNeuralEngine: Bool = true) async throws {
+        _ = try await WhisperEngine.cachedPipe(model, useNeuralEngine: useNeuralEngine)
+    }
+
     public static func transcribe(
         audioURL: URL,
         model: WhisperModel = .auto,

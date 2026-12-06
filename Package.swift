@@ -40,7 +40,7 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/arraypress/swift-subtitle-kit.git", from: "0.1.0"),
-        .package(url: "https://github.com/argmaxinc/argmax-oss-swift.git", from: "1.0.0"),
+        .package(url: "https://github.com/argmaxinc/argmax-oss-swift.git", from: "1.1.1"),
         .package(url: "https://github.com/FluidInference/FluidAudio.git", from: "0.9.1"),
         .package(url: "https://github.com/Blaizzy/mlx-audio-swift.git", from: "0.2.1"),
         .package(url: "https://github.com/arraypress/swift-stdout-silencer.git", from: "0.1.0"),

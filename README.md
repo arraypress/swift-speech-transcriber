@@ -128,6 +128,18 @@ Long recordings are cut into windows of at most 30 seconds at the quietest momen
 limit, and each window becomes a timed segment. The executable needs MLX's Metal library: ship
 the `mlx-swift_Cmlx.bundle` SwiftPM builds beside it.
 
+### Whisper: Preload
+
+Loading turbo takes several seconds; transcribing a short clip, well under one. Start the load
+early — as recording starts, say — and the wait disappears behind the speech:
+
+```swift
+let loading = Task { try await WhisperTranscriber.preload(model: .largeV3Turbo) }
+// … record …
+try await loading.value
+let transcript = try await WhisperTranscriber.transcribe(audioURL: take, model: .largeV3Turbo)
+```
+
 ### Whisper: Live Microphone
 
 Real-time captions from the mic, Whisper-powered (VAD-gated). Same
