@@ -5,7 +5,8 @@
 //  Created by David Sherlock on 2026.
 //
 //  The only file that imports mlx-audio-swift. Maps its output into the shared
-//  ``Transcript`` type.
+//  ``Transcript`` type. Cohere Transcribe 2.0 runs on this package's own port
+//  (`Cohere/`), as mlx-audio-swift has only Cohere's first model.
 //
 
 import Foundation
@@ -30,23 +31,130 @@ enum MLXEngine {
         }
     }
 
-    /// Where mlx-audio keeps a repo: `<HF cache>/mlx-audio/<owner>_<name>`.
+    /// Downloads (on first use) and loads any model, to check it works.
+    static func install(_ model: MLXASRModel) async throws {
+        if model.isCohere {
+            _ = try await loadCohere(model)
+        } else {
+            _ = try await load(model)
+        }
+    }
+
+    /// Where a model's files live. Cohere uses the shared Hugging Face hub
+    /// snapshot (the one Python's mlx-audio also reads); the others use
+    /// mlx-audio-swift's copy at `<HF cache>/mlx-audio/<owner>_<name>`.
     static func folder(_ model: MLXASRModel) -> URL {
-        HubCache.default.cacheDirectory
+        if model.isCohere, let snapshot = hubSnapshot(model) { return snapshot }
+        return HubCache.default.cacheDirectory
             .appendingPathComponent("mlx-audio", isDirectory: true)
             .appendingPathComponent(model.repoID.replacingOccurrences(of: "/", with: "_"), isDirectory: true)
     }
 
     /// A config and a non-empty safetensors file: mlx-audio's own test.
+    /// Cohere also needs its tokenizer.
     static func isDownloaded(_ model: MLXASRModel) -> Bool {
         let folder = folder(model)
-        guard FileManager.default.fileExists(atPath: folder.appendingPathComponent("config.json").path),
+        let required = model.isCohere ? ["config.json", "tokenizer.json"] : ["config.json"]
+        guard required.allSatisfy({ FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path) }),
               let files = try? FileManager.default.contentsOfDirectory(
-                  at: folder, includingPropertiesForKeys: [.fileSizeKey]) else { return false }
-        return files.contains {
-            $0.pathExtension == "safetensors"
-                && ((try? $0.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) > 0
+                  at: folder, includingPropertiesForKeys: nil) else { return false }
+        return files.contains { file in
+            // Hub snapshots hold symlinks into `blobs/`; measure the target.
+            let path = file.resolvingSymlinksInPath().path
+            let size = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? Int) ?? 0
+            return file.pathExtension == "safetensors" && size > 0
         }
+    }
+
+    // MARK: - Cohere Transcribe 2.0
+
+    /// The hub snapshot `refs/main` points at, if it is on disk.
+    private static func hubSnapshot(_ model: MLXASRModel) -> URL? {
+        guard let repo = Repo.ID(rawValue: model.repoID),
+              let revision = HubCache.default.resolveRevision(repo: repo, kind: .model, ref: "main") else { return nil }
+        let folder = HubCache.default.snapshotsDirectory(repo: repo, kind: .model)
+            .appendingPathComponent(revision, isDirectory: true)
+        return FileManager.default.fileExists(atPath: folder.path) ? folder : nil
+    }
+
+    /// Loads a Cohere checkpoint, downloading it into the hub cache first if
+    /// it is not already there (no network when it is).
+    static func loadCohere(_ model: MLXASRModel) async throws -> CohereTranscribeModel {
+        do {
+            let folder: URL
+            if isDownloaded(model), let snapshot = hubSnapshot(model) {
+                folder = snapshot
+            } else {
+                guard let repo = Repo.ID(rawValue: model.repoID) else {
+                    throw TranscriptionError.modelInstallationFailed("Invalid repository \(model.repoID)")
+                }
+                folder = try await StandardOutput.silenced {
+                    try await HubClient(cache: .default).downloadSnapshot(
+                        of: repo, kind: .model, revision: "main", matching: ["*.json", "*.safetensors"])
+                }
+            }
+            return try CohereTranscribeModel(directory: folder)
+        } catch let error as TranscriptionError {
+            throw error
+        } catch {
+            throw TranscriptionError.modelInstallationFailed(String(describing: error))
+        }
+    }
+
+    /// The prompt language for Cohere: `auto` for none, else the base code of
+    /// an identifier such as `en-GB`.
+    static func cohereLanguage(_ language: String?) throws -> String {
+        guard let language, !language.isEmpty, language.lowercased() != "auto" else { return "auto" }
+        let code = language.lowercased().split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? ""
+        guard CohereTranscribeModel.languages.contains(code) else {
+            throw TranscriptionError.localeNotSupported(language)
+        }
+        return code
+    }
+
+    private static func runCohere(
+        localFile url: URL,
+        model: MLXASRModel,
+        language: String?,
+        progress: (@Sendable (TranscriptionProgress) -> Void)?
+    ) async throws -> Transcript {
+        let code = try cohereLanguage(language)
+        progress?(TranscriptionProgress(phase: .installingModel, fraction: 0))
+        let cohere = try await loadCohere(model)
+
+        let rate = cohere.sampleRate
+        let waveform: MLXArray
+        do {
+            waveform = try loadAudioArray(from: url, sampleRate: rate).1
+        } catch {
+            throw TranscriptionError.audioLoadFailed(String(describing: error))
+        }
+        guard waveform.size > 0 else { throw TranscriptionError.emptyAudio(url.lastPathComponent) }
+
+        let started = Date()
+        let windows: [CohereTranscribeModel.Window]
+        do {
+            windows = try cohere.transcribe(waveform, language: code) { fraction in
+                progress?(TranscriptionProgress(phase: .transcribing, fraction: fraction))
+            }
+        } catch {
+            throw TranscriptionError.transcriptionFailed(String(describing: error))
+        }
+        progress?(TranscriptionProgress(phase: .complete, fraction: 1))
+        var segments: [TranscriptSegment] = []
+        for window in windows where !window.text.isEmpty {
+            segments.append(TranscriptSegment(
+                id: segments.count + 1, text: window.text,
+                start: Double(window.range.lowerBound) / Double(rate),
+                end: Double(window.range.upperBound) / Double(rate)))
+        }
+        guard !segments.isEmpty else { throw TranscriptionError.emptyTranscript }
+        return Transcript(
+            segments: segments,
+            audioDuration: Double(waveform.size) / Double(rate),
+            transcriptionTime: Date().timeIntervalSince(started),
+            localeIdentifier: code == "auto" ? "und" : (language ?? code)
+        )
     }
 
     static func run(
@@ -55,6 +163,9 @@ enum MLXEngine {
         language: String?,
         progress: (@Sendable (TranscriptionProgress) -> Void)?
     ) async throws -> Transcript {
+        if model.isCohere {
+            return try await runCohere(localFile: url, model: model, language: language, progress: progress)
+        }
         progress?(TranscriptionProgress(phase: .installingModel, fraction: 0))
         let backend = try await load(model)
 
@@ -100,4 +211,9 @@ enum MLXEngine {
             localeIdentifier: language ?? (model == .granite ? "en" : "und")
         )
     }
+}
+
+extension MLXASRModel {
+    /// Cohere Transcribe 2.0, which runs on this package's own port.
+    var isCohere: Bool { self == .cohere || self == .cohereNano }
 }

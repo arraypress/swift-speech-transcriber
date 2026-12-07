@@ -12,13 +12,14 @@ import Foundation
 import SpeechTranscriber
 
 /// Transcribe audio and video on-device with the newest open speech models —
-/// Qwen3-ASR, Cohere Transcribe and IBM Granite Speech 5.0 — on the GPU via
-/// mlx-audio-swift.
+/// Cohere Transcribe 2.0, Qwen3-ASR and IBM Granite Speech 5.0 — on the GPU
+/// via MLX.
 ///
 /// A drop-in alternative to the Apple, Whisper and Parakeet engines: the same
-/// inputs, the same ``Transcript`` type. Audio is cut into windows of at most
-/// 30 seconds at the quietest moment near each boundary, so every model sees
-/// clips it was trained on and each window becomes a timed segment.
+/// inputs, the same ``Transcript`` type. Audio is cut into windows at the
+/// quietest moment near each boundary — at most 35 seconds for Cohere (its
+/// reference splitting), 30 for the others — so every model sees clips it was
+/// trained on and each window becomes a timed segment.
 ///
 /// The process needs MLX's Metal library: the `mlx-swift_Cmlx.bundle` built
 /// beside the executable must ship with it.
@@ -28,12 +29,12 @@ public enum MLXTranscriber {
     ///
     /// - Parameters:
     ///   - audioURL: A local file URL or a remote audio URL (downloaded first).
-    ///   - model: Which model. Default ``MLXASRModel/qwen3``.
+    ///   - model: Which model. Default ``MLXASRModel/cohere``.
     ///   - language: An ISO language code to force, or `nil` to auto-detect.
     ///   - progress: An optional progress callback.
     public static func transcribe(
         audioURL: URL,
-        model: MLXASRModel = .qwen3,
+        model: MLXASRModel = .cohere,
         language: String? = nil,
         progress: (@Sendable (TranscriptionProgress) -> Void)? = nil
     ) async throws -> Transcript {
@@ -57,7 +58,7 @@ public enum MLXTranscriber {
     /// Transcribes the audio track of a local or remote video.
     public static func transcribe(
         videoURL: URL,
-        model: MLXASRModel = .qwen3,
+        model: MLXASRModel = .cohere,
         language: String? = nil,
         progress: (@Sendable (TranscriptionProgress) -> Void)? = nil
     ) async throws -> Transcript {
@@ -73,7 +74,7 @@ public enum MLXTranscriber {
     /// Downloads a model's weights now (with progress), so a later
     /// transcription starts offline. Returns once the model has loaded.
     public static func install(_ model: MLXASRModel) async throws {
-        _ = try await MLXEngine.load(model)
+        try await MLXEngine.install(model)
     }
 
     /// True when the model's weights are already on disk.

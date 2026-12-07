@@ -1,6 +1,6 @@
 # CLAUDE.md — swift-speech-transcriber
 
-Speech-to-text for macOS/iOS: four engines behind one shared result type. macOS 26 / iOS 26. Tagged **v1.1.0** — note **Parakeet landed after that tag and hasn't been re-tagged**.
+Speech-to-text for macOS/iOS: four engines behind one shared result type. macOS 26 / iOS 26. Tagged **v2.0.0** (Cohere Transcribe 2.0 port in MLXTranscriber).
 
 Sibling libraries: `swift-tts` (the TTS side), `swift-llm` (LLMKit).
 
@@ -54,6 +54,10 @@ Keep Parakeet only for the "fast, neutral-accent English" niche — it's an isol
 MLX-based multilingual ASR with code-switching, via `soniqo/speech-swift` (community quants: `aufklarer/Qwen3-ASR-0.6B-MLX-4bit` ~600 MB, `…1.7B-MLX-8bit` ~1.9 GB). Add later, same isolated-target pattern as Parakeet — justified when code-switching is actually needed, or when MLX is already in the build for something else. It's the heaviest option (MLX static-links ~107 MB), and the author's own note puts it behind Whisper large-v3-turbo for Russian/mixed-English.
 
 Surfaced via a third-party VoiceInk PR, which is **GPLv3 — reimplement, never copy**.
+
+## Cohere Transcribe 2.0 — our own port
+
+`MLXASRModel.cohere` / `.cohereNano` do **not** go through mlx-audio-swift (it has only Cohere v1). They run on `Sources/MLXTranscriber/Cohere/`, a port of mlx-audio 0.6.10's Python `cohere_asr_v2` (MIT; see `THIRD_PARTY_NOTICES.md`). It mirrors the Python op for op — frontend (seeded dither, Slaney mel), encoder, decoder, 256-step KV cache, 35 s quiet-point windows — and greedy token ids matched the Python exactly on both checkpoints (2026-12-08). Keep it op-for-op when editing, or parity is lost. Weights come from the shared HF hub snapshot (no mlx-audio copy). Word-timestamp heads are not ported (`Transcript` has no word type). Audio decoding is AVFoundation, not ffmpeg, so compressed inputs (AAC) can decode to slightly different samples than Python's and occasionally change a word.
 
 ## Conventions
 - One engine per target, each isolated so its dependency doesn't leak into the others.

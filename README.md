@@ -48,7 +48,7 @@ The package vends **five library products** — depend on whichever you need:
 - **`WhisperTranscriber`** — the Whisper engine (pulls in WhisperKit). Returns the same `Transcript` type.
 - **`Diarizer`** — speaker diarization (pulls in SpeakerKit). Labels an existing `Transcript` with who spoke.
 - **`ParakeetTranscriber`** — NVIDIA Parakeet on the Neural Engine (pulls in FluidAudio). Fast.
-- **`MLXTranscriber`** — the newest open models on the GPU (pulls in mlx-audio-swift): **Qwen3-ASR 1.7B**, **Cohere Transcribe** and **IBM Granite Speech 5.0**, all Apache-2.0 and ahead of Whisper large-v3 on the 2026 Open ASR leaderboard. Same `Transcript` type.
+- **`MLXTranscriber`** — the newest open models on the GPU (pulls in mlx-audio-swift): **Cohere Transcribe 2.0** (and its Nano), **Qwen3-ASR 1.7B** and **IBM Granite Speech 5.0**, all Apache-2.0 and ahead of Whisper large-v3 on the 2026 Open ASR leaderboard. Same `Transcript` type.
 
 ## Usage
 
@@ -114,18 +114,25 @@ func transcribe(_ url: URL, using engine: Engine) async throws -> Transcript {
 }
 ```
 
-### MLX Engine: Qwen3-ASR, Cohere, Granite (optional)
+### MLX Engine: Cohere Transcribe 2.0, Qwen3-ASR, Granite (optional)
 
 ```swift
 import MLXTranscriber
 
-let transcript = try await MLXTranscriber.transcribe(audioURL: url, model: .qwen3)  // or .cohere, .granite
+let transcript = try await MLXTranscriber.transcribe(audioURL: url)  // Cohere Transcribe 2.0 (8-bit)
+let quick = try await MLXTranscriber.transcribe(audioURL: url, model: .cohereNano, language: "en")
 try await MLXTranscriber.install(.granite)        // fetch ahead of time
 MLXTranscriber.isInstalled(.cohere)              // weights on disk?
 ```
 
-Long recordings are cut into windows of at most 30 seconds at the quietest moment near each
-limit, and each window becomes a timed segment. The executable needs MLX's Metal library: ship
+Cohere Transcribe 2.0 (`.cohere`, 2.15B, the default; `.cohereNano`, 0.45B) runs on this
+package's own Swift port of mlx-audio's `cohere_asr_v2` (see `THIRD_PARTY_NOTICES.md`); its
+greedy tokens match the Python reference exactly. It takes 14 languages (`ar de el en es fr it ja
+ko nl pl pt vi zh`); `nil` or `"auto"` lets it choose. Its weights live in the shared Hugging
+Face cache, so a copy Python's mlx-audio already fetched is reused.
+
+Long recordings are cut into windows at the quietest moment near each limit — 35 seconds for
+Cohere, 30 for the others — and each window becomes a timed segment. The executable needs MLX's Metal library: ship
 the `mlx-swift_Cmlx.bundle` SwiftPM builds beside it.
 
 ### Whisper: Preload

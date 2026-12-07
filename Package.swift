@@ -31,8 +31,9 @@ let package = Package(
             name: "ParakeetTranscriber",
             targets: ["ParakeetTranscriber"]
         ),
-        // MLX engine (mlx-audio-swift, GPU) — the newest open models: Qwen3-ASR,
-        // Cohere Transcribe, IBM Granite Speech 5.0. Same Transcript types.
+        // MLX engine (GPU) — the newest open models: Cohere Transcribe 2.0 (own
+        // port), Qwen3-ASR and IBM Granite Speech 5.0 (mlx-audio-swift). Same
+        // Transcript types.
         .library(
             name: "MLXTranscriber",
             targets: ["MLXTranscriber"]
