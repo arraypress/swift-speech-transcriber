@@ -7,8 +7,8 @@
 //  self-attention, cross-attention). Ported from mlx-audio's Python
 //  `cohere_asr_v2.py` (Copyright © 2026 Neywa Labs Inc., MIT), adapted from the
 //  Apache-2.0 Transformers implementation; module structure and parameter
-//  names follow it so its MLX checkpoints load unchanged. The word-timestamp
-//  heads are not ported. See THIRD_PARTY_NOTICES.md.
+//  names follow it so its MLX checkpoints load unchanged, the two word-timing
+//  heads included. See THIRD_PARTY_NOTICES.md.
 //
 
 import Foundation
@@ -260,15 +260,20 @@ final class CohereEncoder: Module {
         _outNorm.wrappedValue = RMSNorm(dimensions: c.hiddenSize, eps: c.rmsNormEps)
     }
 
-    /// The encoded frames and their validity mask `[1, frames]`.
-    func callAsFunction(_ features: MLXArray, length: Int) -> (MLXArray, MLXArray) {
+    /// The encoded frames, their validity mask `[1, frames]`, and the
+    /// output of each layer (0-based) in `capture`, for the word-timing heads.
+    func callAsFunction(
+        _ features: MLXArray, length: Int, capture: Set<Int> = []
+    ) -> (MLXArray, MLXArray, [Int: MLXArray]) {
         var (x, length) = subsampler(features, length: length)
         let valid = MLXArray(Int32(0) ..< Int32(x.dim(1)))[.newAxis, 0...] .< Int32(length)
-        for layer in layers {
+        var states: [Int: MLXArray] = [:]
+        for (index, layer) in layers.enumerated() {
             x = layer(x, valid: valid)
+            if capture.contains(index) { states[index] = x }
             eval(x)
         }
-        return (outNorm(x), valid)
+        return (outNorm(x), valid, states)
     }
 }
 
@@ -328,6 +333,59 @@ final class CohereDecoder: Module {
     }
 }
 
+// MARK: - Word-timing heads
+
+final class CohereBoundaryBlock: Module {
+    @ModuleInfo(key: "norm") var norm: GroupNorm
+    @ModuleInfo(key: "conv") var conv: Conv1d
+    @ModuleInfo(key: "pointwise_conv") var pointwiseConv: Conv1d
+
+    init(_ d: Int, kernel: Int, dilation: Int) {
+        _norm.wrappedValue = GroupNorm(groupCount: 1, dimensions: d, eps: 1e-5, pytorchCompatible: true)
+        _conv.wrappedValue = Conv1d(
+            inputChannels: d, outputChannels: d, kernelSize: kernel,
+            padding: dilation * (kernel / 2), dilation: dilation)
+        _pointwiseConv.wrappedValue = Conv1d(inputChannels: d, outputChannels: d, kernelSize: 1)
+    }
+
+    func callAsFunction(_ x: MLXArray) -> MLXArray {
+        x + pointwiseConv(gelu(conv(norm(x))))
+    }
+}
+
+/// Scores every 10 ms spectrogram frame as a word start and a word end,
+/// from an encoder layer's output (upsampled 8x) and the spectrogram.
+final class CohereWordBoundaryHead: Module {
+    @ModuleInfo(key: "encoder_projection") var encoderProjection: Linear
+    @ParameterInfo(key: "subframe_embeddings") var subframeEmbeddings: MLXArray
+    @ModuleInfo(key: "mel_projection") var melProjection: Conv1d
+    @ModuleInfo(key: "blocks") var blocks: [CohereBoundaryBlock]
+    @ModuleInfo(key: "classifier") var classifier: Conv1d
+
+    init(_ config: CohereConfig, _ head: CohereConfig.Alignment) {
+        let d = head.hiddenSize
+        _encoderProjection.wrappedValue = Linear(config.encoder.hiddenSize, d)
+        _subframeEmbeddings.wrappedValue = MLXArray.zeros([config.encoder.subsamplingFactor ?? 8, d])
+        _melProjection.wrappedValue = Conv1d(
+            inputChannels: config.encoder.numMelBins ?? 128, outputChannels: d, kernelSize: 5, padding: 2)
+        _blocks.wrappedValue = head.dilations.map { CohereBoundaryBlock(d, kernel: head.kernelSize, dilation: $0) }
+        _classifier.wrappedValue = Conv1d(inputChannels: d, outputChannels: 2, kernelSize: 1)
+    }
+
+    /// `[1, frames, 2]` start and end logits for `features` `[1, frames, mels]`.
+    func callAsFunction(_ states: MLXArray, features: MLXArray) -> MLXArray {
+        var x = encoderProjection(states)[0..., 0..., .newAxis, 0...] + subframeEmbeddings
+        x = x.reshaped(x.dim(0), -1, x.dim(-1))
+        let frames = features.dim(1)
+        if x.dim(1) < frames {
+            x = padded(x, widths: [.init(0), .init((0, frames - x.dim(1))), .init(0)])
+        }
+        x = x[0..., ..<frames, 0...] + melProjection(features)
+        for block in blocks { x = block(x) }
+        return classifier(x)
+    }
+}
+
 // MARK: - Model
 
 /// The encoder–decoder, keyed as mlx-audio's checkpoints are (`model.encoder…`,
@@ -336,12 +394,25 @@ final class CohereNetwork: Module {
     @ModuleInfo(key: "encoder") var encoder: CohereEncoder
     @ModuleInfo(key: "decoder") var decoder: CohereDecoder
     @ModuleInfo(key: "proj_out") var projOut: Linear?
+    /// The CTC head on one encoder layer (mlx-audio keeps it at that layer's
+    /// index in a list; ``CohereTranscribeModel/sanitize(_:tiedEmbeddings:alignment:)``
+    /// drops the index).
+    @ModuleInfo(key: "word_timestamp_head") var wordTimestampHead: Conv1d?
+    @ModuleInfo(key: "word_boundary_head") var wordBoundaryHead: CohereWordBoundaryHead?
 
     init(_ config: CohereConfig) {
         _encoder.wrappedValue = CohereEncoder(config.encoder)
         _decoder.wrappedValue = CohereDecoder(config.decoder, vocabSize: config.vocabSize)
         _projOut.wrappedValue = config.tieWordEmbeddings
             ? nil : Linear(config.decoder.hiddenSize, config.vocabSize, bias: false)
+        if let head = config.alignment {
+            _wordTimestampHead.wrappedValue = Conv1d(
+                inputChannels: config.encoder.hiddenSize, outputChannels: head.wordTimestampVocabSize, kernelSize: 1)
+            _wordBoundaryHead.wrappedValue = CohereWordBoundaryHead(config, head)
+        } else {
+            _wordTimestampHead.wrappedValue = nil
+            _wordBoundaryHead.wrappedValue = nil
+        }
     }
 
     func logits(_ ids: MLXArray, memory: MLXArray, valid: MLXArray, cache: [CohereLayerCache]) -> MLXArray {

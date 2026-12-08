@@ -5,7 +5,8 @@
 The Swift code in `Sources/MLXTranscriber/Cohere/` is a port of the
 `cohere_asr_v2` model and the Cohere audio frontend from
 [mlx-audio](https://github.com/Blaizzy/mlx-audio) 0.6.10
-(`mlx_audio/stt/models/cohere_asr_v2/`, `mlx_audio/stt/models/cohere_asr/audio.py`,
+(`mlx_audio/stt/models/cohere_asr_v2/`, including its `alignment.py` word timing,
+`mlx_audio/stt/models/cohere_asr/audio.py`,
 `mlx_audio/dsp.py`). The `cohere_asr_v2` module is Copyright © 2026 Neywa Labs
 Inc.; mlx-audio as a whole is released under the MIT License below.
 

@@ -112,59 +112,82 @@ enum MLXEngine {
         return code
     }
 
-    private static func runCohere(
-        localFile url: URL,
+    /// A recording, decoded and resampled to the model's 16 kHz mono.
+    static func waveform(of url: URL, sampleRate: Int) throws -> MLXArray {
+        do {
+            return try loadAudioArray(from: url, sampleRate: sampleRate).1
+        } catch {
+            throw TranscriptionError.audioLoadFailed(String(describing: error))
+        }
+    }
+
+    /// Mono samples at any rate, resampled to the model's.
+    static func waveform(samples: [Float], sampleRate: Int, to target: Int) throws -> MLXArray {
+        guard sampleRate != target else { return MLXArray(samples) }
+        do {
+            return MLXArray(try resampleAudio(samples, from: sampleRate, to: target))
+        } catch {
+            throw TranscriptionError.audioLoadFailed(String(describing: error))
+        }
+    }
+
+    static func runCohere(
+        waveform: @Sendable (Int) throws -> MLXArray,
         model: MLXASRModel,
         language: String?,
+        segmentation: Segmentation?,
+        mode: TranscriptMode,
+        emptyName: String,
         progress: (@Sendable (TranscriptionProgress) -> Void)?
     ) async throws -> Transcript {
         let code = try cohereLanguage(language)
         progress?(TranscriptionProgress(phase: .installingModel, fraction: 0))
-        let cohere = try await loadCohere(model)
+        return try await CohereSession.shared.run(model) { cohere in
+            let rate = cohere.sampleRate
+            let samples = try waveform(rate)
+            guard samples.size > 0 else { throw TranscriptionError.emptyAudio(emptyName) }
 
-        let rate = cohere.sampleRate
-        let waveform: MLXArray
-        do {
-            waveform = try loadAudioArray(from: url, sampleRate: rate).1
-        } catch {
-            throw TranscriptionError.audioLoadFailed(String(describing: error))
-        }
-        guard waveform.size > 0 else { throw TranscriptionError.emptyAudio(url.lastPathComponent) }
-
-        let started = Date()
-        let windows: [CohereTranscribeModel.Window]
-        do {
-            windows = try cohere.transcribe(waveform, language: code) { fraction in
-                progress?(TranscriptionProgress(phase: .transcribing, fraction: fraction))
+            let started = Date()
+            let windows: [CohereTranscribeModel.Window]
+            do {
+                // Words are timed for sentence segments too: they place each
+                // sentence, where a window's own times span up to 35 s.
+                windows = try cohere.transcribe(
+                    samples, language: code, mode: mode == .clean ? .clean : .verbatim,
+                    wordTimestamps: segmentation != nil
+                ) { fraction in
+                    progress?(TranscriptionProgress(phase: .transcribing, fraction: fraction))
+                }
+            } catch {
+                throw TranscriptionError.transcriptionFailed(String(describing: error))
             }
-        } catch {
-            throw TranscriptionError.transcriptionFailed(String(describing: error))
+            progress?(TranscriptionProgress(phase: .complete, fraction: 1))
+            let noSpace = CohereWordAligner.noSpaceLanguages.contains(code)
+                || (code == "auto" && CohereWordAligner.isChineseOrJapaneseScript(windows.map(\.text).joined()))
+            let segments = CohereSegments.make(
+                windows, sampleRate: rate, segmentation: segmentation ?? .sentence, noSpace: noSpace)
+            guard !segments.isEmpty else { throw TranscriptionError.emptyTranscript }
+            return Transcript(
+                segments: segments,
+                audioDuration: Double(samples.size) / Double(rate),
+                transcriptionTime: Date().timeIntervalSince(started),
+                localeIdentifier: code == "auto" ? "und" : (language ?? code)
+            )
         }
-        progress?(TranscriptionProgress(phase: .complete, fraction: 1))
-        var segments: [TranscriptSegment] = []
-        for window in windows where !window.text.isEmpty {
-            segments.append(TranscriptSegment(
-                id: segments.count + 1, text: window.text,
-                start: Double(window.range.lowerBound) / Double(rate),
-                end: Double(window.range.upperBound) / Double(rate)))
-        }
-        guard !segments.isEmpty else { throw TranscriptionError.emptyTranscript }
-        return Transcript(
-            segments: segments,
-            audioDuration: Double(waveform.size) / Double(rate),
-            transcriptionTime: Date().timeIntervalSince(started),
-            localeIdentifier: code == "auto" ? "und" : (language ?? code)
-        )
     }
 
     static func run(
         localFile url: URL,
         model: MLXASRModel,
         language: String?,
+        segmentation: Segmentation = .sentence,
+        mode: TranscriptMode = .verbatim,
         progress: (@Sendable (TranscriptionProgress) -> Void)?
     ) async throws -> Transcript {
         if model.isCohere {
-            return try await runCohere(localFile: url, model: model, language: language, progress: progress)
+            return try await runCohere(
+                waveform: { rate in try waveform(of: url, sampleRate: rate) }, model: model, language: language,
+                segmentation: segmentation, mode: mode, emptyName: url.lastPathComponent, progress: progress)
         }
         progress?(TranscriptionProgress(phase: .installingModel, fraction: 0))
         let backend = try await load(model)

@@ -121,18 +121,27 @@ import MLXTranscriber
 
 let transcript = try await MLXTranscriber.transcribe(audioURL: url)  // Cohere Transcribe 2.0 (8-bit)
 let quick = try await MLXTranscriber.transcribe(audioURL: url, model: .cohereNano, language: "en")
+let words = try await MLXTranscriber.transcribe(audioURL: url, segmentation: .word)  // a segment per word
+let tidy = try await MLXTranscriber.transcribe(audioURL: url, mode: .clean)         // no "uh", no repeats
+try await MLXTranscriber.preload(.cohere)          // load now; later calls skip it
+let take = try await MLXTranscriber.transcribe(samples: pcm, sampleRate: 48_000, language: "en")
 try await MLXTranscriber.install(.granite)        // fetch ahead of time
 MLXTranscriber.isInstalled(.cohere)              // weights on disk?
 ```
 
 Cohere Transcribe 2.0 (`.cohere`, 2.15B, the default; `.cohereNano`, 0.45B) runs on this
 package's own Swift port of mlx-audio's `cohere_asr_v2` (see `THIRD_PARTY_NOTICES.md`); its
-greedy tokens match the Python reference exactly. It takes 14 languages (`ar de el en es fr it ja
-ko nl pl pt vi zh`); `nil` or `"auto"` lets it choose. Its weights live in the shared Hugging
+greedy tokens match the Python reference. It takes 14 languages (`ar de el en es fr it ja
+ko nl pl pt vi zh`); `nil` or `"auto"` lets it choose (pass the language for clips under about
+4 s). `mode:` picks a verbatim (default) or clean transcript. Its weights live in the shared Hugging
 Face cache, so a copy Python's mlx-audio already fetched is reused.
 
+Cohere times every word with its own two alignment heads (CTC at 80 ms, refined by a word-boundary
+head to 10 ms), from the same encoder pass: `.word` gives a segment per word, and `.sentence` (the
+default) a segment per sentence, timed by its words. Chinese and Japanese are timed token by token.
+
 Long recordings are cut into windows at the quietest moment near each limit — 35 seconds for
-Cohere, 30 for the others — and each window becomes a timed segment. The executable needs MLX's Metal library: ship
+Cohere, 30 for the others. For Qwen3 and Granite each window becomes a timed segment. The executable needs MLX's Metal library: ship
 the `mlx-swift_Cmlx.bundle` SwiftPM builds beside it.
 
 ### Whisper: Preload

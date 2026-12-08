@@ -81,3 +81,11 @@ public enum MLXASRModel: String, Sendable, CaseIterable {
         }
     }
 }
+
+/// How Cohere Transcribe writes what it hears. The other models have one way.
+public enum TranscriptMode: String, Sendable, CaseIterable {
+    /// As spoken: fillers ("uh", "um"), repetitions and false starts kept.
+    case verbatim
+    /// Readable: fillers and repetitions left out.
+    case clean
+}

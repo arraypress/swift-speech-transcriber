@@ -69,8 +69,22 @@ struct CohereTokenizer: Sendable {
         }
     }
 
-    /// Text for generated ids, special tokens skipped, trimmed.
-    func decode(_ ids: [Int]) -> String {
+    /// The number of ids.
+    var count: Int { pieces.count }
+
+    /// The token text of an id.
+    func piece(_ id: Int) -> String { pieces[id] }
+
+    /// Whether an id is a special (added) token.
+    func isSpecial(_ id: Int) -> Bool { skipped.contains(id) }
+
+    /// Text for generated ids.
+    ///
+    /// - Parameters:
+    ///   - skipSpecial: Leave out special tokens, as for a transcript.
+    ///   - trim: Trim surrounding whitespace; otherwise only the one leading
+    ///     space the `Strip` decoder removes goes, as `tokenizers` does.
+    func decode(_ ids: [Int], skipSpecial: Bool = true, trim: Bool = true) -> String {
         var text = ""
         var bytes: [UInt8] = []
         func flushBytes() {
@@ -82,7 +96,7 @@ struct CohereTokenizer: Sendable {
             }
             bytes.removeAll()
         }
-        for id in ids where id >= 0 && id < pieces.count && !skipped.contains(id) {
+        for id in ids where id >= 0 && id < pieces.count && !(skipSpecial && skipped.contains(id)) {
             let piece = pieces[id].replacingOccurrences(of: "\u{2581}", with: " ")
             if let byte = Self.byteValue(piece) {
                 bytes.append(byte)
@@ -93,7 +107,7 @@ struct CohereTokenizer: Sendable {
         }
         flushBytes()
         if text.hasPrefix(" ") { text.removeFirst() }
-        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trim ? text.trimmingCharacters(in: .whitespacesAndNewlines) : text
     }
 
     /// The byte a `<0xNN>` fallback token stands for.

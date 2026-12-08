@@ -102,6 +102,21 @@ struct CohereConfig: Decodable, Sendable {
         }
     }
 
+    /// The two word-timing heads on the encoder: a CTC head over a
+    /// normalised vocabulary (80 ms frames) and a word-boundary head that
+    /// refines its times to the 10 ms spectrogram frames.
+    struct Alignment: Sendable {
+        /// Encoder layer (0-based, output of) the CTC head reads.
+        let wordTimestampLayer: Int
+        /// CTC classes, the blank included.
+        let wordTimestampVocabSize: Int
+        /// Encoder layer the boundary head reads.
+        let wordBoundaryLayer: Int
+        let hiddenSize: Int
+        let kernelSize: Int
+        let dilations: [Int]
+    }
+
     let encoder: Stack
     let decoder: Stack
     let vocabSize: Int
@@ -109,6 +124,8 @@ struct CohereConfig: Decodable, Sendable {
     let eosTokenID: Int
     let decoderStartTokenID: Int
     let quantization: Quantization?
+    /// `nil` for a checkpoint without the word-timing heads.
+    let alignment: Alignment?
 
     enum CodingKeys: String, CodingKey {
         case encoder = "encoder_config"
@@ -119,6 +136,31 @@ struct CohereConfig: Decodable, Sendable {
         case decoderStartTokenID = "decoder_start_token_id"
         case quantization
         case quantizationConfig = "quantization_config"
+        case alignmentHeadConfig = "alignment_head_config"
+        // Earlier MLX conversions keep the alignment settings flat.
+        case wordTimestampLayer = "word_timestamp_layer"
+        case wordTimestampVocabSize = "word_timestamp_vocab_size"
+        case wordBoundaryLayer = "word_boundary_layer"
+        case wordBoundaryHiddenSize = "word_boundary_hidden_size"
+        case wordBoundaryKernelSize = "word_boundary_kernel_size"
+        case wordBoundaryDilations = "word_boundary_dilations"
+    }
+
+    private struct AlignmentHeadConfig: Decodable {
+        let wordTimestampLayer: Int?
+        let vocabSize: Int?
+        let wordBoundaryLayer: Int?
+        let hiddenSize: Int?
+        let kernelSize: Int?
+        let wordBoundaryDilations: [Int]?
+        enum CodingKeys: String, CodingKey {
+            case wordTimestampLayer = "word_timestamp_layer"
+            case vocabSize = "vocab_size"
+            case wordBoundaryLayer = "word_boundary_layer"
+            case hiddenSize = "hidden_size"
+            case kernelSize = "kernel_size"
+            case wordBoundaryDilations = "word_boundary_dilations"
+        }
     }
 
     init(from decoder: Decoder) throws {
@@ -131,5 +173,23 @@ struct CohereConfig: Decodable, Sendable {
         decoderStartTokenID = try c.decodeIfPresent(Int.self, forKey: .decoderStartTokenID) ?? 13_764
         quantization = try c.decodeIfPresent(Quantization.self, forKey: .quantization)
             ?? c.decodeIfPresent(Quantization.self, forKey: .quantizationConfig)
+
+        // mlx-audio's ModelConfig.from_dict: the sub-config wins over flat fields.
+        let head = try c.decodeIfPresent(AlignmentHeadConfig.self, forKey: .alignmentHeadConfig)
+        let timestampLayer = try head?.wordTimestampLayer ?? c.decodeIfPresent(Int.self, forKey: .wordTimestampLayer)
+        let timestampVocab = try head?.vocabSize ?? c.decodeIfPresent(Int.self, forKey: .wordTimestampVocabSize)
+        let boundaryLayer = try head?.wordBoundaryLayer ?? c.decodeIfPresent(Int.self, forKey: .wordBoundaryLayer)
+        if let timestampLayer, let timestampVocab, let boundaryLayer {
+            alignment = Alignment(
+                wordTimestampLayer: timestampLayer,
+                wordTimestampVocabSize: timestampVocab,
+                wordBoundaryLayer: boundaryLayer,
+                hiddenSize: try head?.hiddenSize ?? c.decodeIfPresent(Int.self, forKey: .wordBoundaryHiddenSize) ?? 256,
+                kernelSize: try head?.kernelSize ?? c.decodeIfPresent(Int.self, forKey: .wordBoundaryKernelSize) ?? 5,
+                dilations: try head?.wordBoundaryDilations
+                    ?? c.decodeIfPresent([Int].self, forKey: .wordBoundaryDilations) ?? [1, 2, 4, 8])
+        } else {
+            alignment = nil
+        }
     }
 }

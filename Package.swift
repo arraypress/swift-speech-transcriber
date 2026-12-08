@@ -46,6 +46,8 @@ let package = Package(
         .package(url: "https://github.com/Blaizzy/mlx-audio-swift.git", from: "0.2.1"),
         .package(url: "https://github.com/arraypress/swift-stdout-silencer.git", from: "0.1.0"),
         .package(url: "https://github.com/huggingface/swift-huggingface.git", .upToNextMajor(from: "1.0.1")),
+        // Cohere's word timestamps re-encode the transcript with its tokenizer.
+        .package(url: "https://github.com/huggingface/swift-transformers.git", .upToNextMajor(from: "1.4.0")),
     ],
     targets: [
         .target(
@@ -81,6 +83,8 @@ let package = Package(
                 .product(name: "MLXAudioCore", package: "mlx-audio-swift"),
                 .product(name: "StdoutSilencer", package: "swift-stdout-silencer"),
                 .product(name: "HuggingFace", package: "swift-huggingface"),
+                .product(name: "Hub", package: "swift-transformers"),
+                .product(name: "Tokenizers", package: "swift-transformers"),
             ]
         ),
         .testTarget(
