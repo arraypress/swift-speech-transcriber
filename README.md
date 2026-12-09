@@ -81,12 +81,14 @@ import WhisperTranscriber
 let transcript = try await WhisperTranscriber.transcribe(
     audioURL: url,
     model: .largeV3Turbo,   // .auto picks per device; .tiny … .largeV3
-    language: nil           // nil = auto-detect, or "en", "de", …
+    language: nil           // nil = auto-detect (since 2.1.1), or "en", "de", …
 )
 
 print(transcript.plainText)
 let srt = transcript.srt    // same export helpers as the Apple engine
 ```
+
+`transcript.localeIdentifier` is the language Whisper detected. Before 2.1.1 a `nil` language did not detect: WhisperKit's defaults (prefill on, detection off) forced English, so Thai or Russian came back as an English "translation".
 
 Any other model in the repo can be named directly — distilled builds, other
 quantizations, community fine-tunes:

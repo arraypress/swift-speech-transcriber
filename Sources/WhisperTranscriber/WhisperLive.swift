@@ -70,6 +70,10 @@ public extension WhisperTranscriber {
 
                     var options = DecodingOptions()
                     options.language = language
+                    // WhisperKit's default (prefill on, detection off) forces English when
+                    // no language is given, so a Thai or Russian take came back as an
+                    // English "translation". No language means: detect it.
+                    options.detectLanguage = language == nil
 
                     let stream = AudioStreamTranscriber(
                         audioEncoder: pipe.audioEncoder,

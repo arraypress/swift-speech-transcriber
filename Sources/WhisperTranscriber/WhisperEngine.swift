@@ -150,6 +150,10 @@ enum WhisperEngine {
         do {
             var options = DecodingOptions()
             options.language = language
+            // WhisperKit's default (prefill on, detection off) forces English when
+            // no language is given, so a Thai or Russian take came back as an
+            // English "translation". No language means: detect it.
+            options.detectLanguage = language == nil
             if translate { options.task = .translate }
             options.wordTimestamps = segmentation == .word
             // Bias the decoder toward custom vocabulary by seeding the prompt.
