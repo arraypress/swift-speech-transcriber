@@ -32,7 +32,8 @@ enum DiarizerAudioLoader {
 
         let frameCount = AVAudioFrameCount(file.length)
         guard frameCount > 0,
-              let sourceBuffer = AVAudioPCMBuffer(pcmFormat: sourceFormat, frameCapacity: frameCount) else {
+              // Spare room: a read into a buffer of exactly the file's length can stop short of the end of 32-bit float mono files.
+              let sourceBuffer = AVAudioPCMBuffer(pcmFormat: sourceFormat, frameCapacity: frameCount + 4096) else {
             throw DiarizationError.audioLoadFailed("Empty or unreadable audio.")
         }
         do {
