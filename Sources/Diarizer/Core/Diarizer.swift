@@ -6,15 +6,15 @@
 //
 
 import Foundation
-import SpeakerKit
 import SpeechTranscriber
 
-/// On-device speaker diarization ("who spoke when") via SpeakerKit (pyannote).
+/// On-device speaker diarization ("who spoke when"): NVIDIA's Nemotron 3 Diarization, or pyannote.
 ///
 /// Pair it with either transcription engine to turn a flat ``Transcript`` into a
 /// speaker-labelled ``DiarizedTranscript`` — the differentiator for interviews
-/// and podcasts. Runs fully on-device; the pyannote models (~10 MB) download
-/// from Hugging Face on first use, then cache.
+/// and podcasts. Runs fully on-device; the model (190 MB, or about 10 MB for
+/// pyannote) downloads from Hugging Face on first use, then caches.
+/// ``DiarizerOptions`` chooses the engine and its settings.
 ///
 /// ```swift
 /// import SpeechTranscriber
@@ -32,44 +32,36 @@ public enum Diarizer {
     ///
     /// - Parameters:
     ///   - audioURL: A local audio file URL.
-    ///   - progress: Optional model-download progress (0–1).
+    ///   - options: The engine and its settings.
+    ///   - progress: Optional model-download progress (0–1), for Nemotron.
     /// - Throws: ``DiarizationError``.
-    /// - Returns: Speaker turns in chronological order.
+    /// - Returns: Speaker turns in chronological order. With Nemotron two can
+    ///   overlap, where two people talk at once.
     public static func diarize(
         audioURL: URL,
+        options: DiarizerOptions = DiarizerOptions(),
         progress: (@Sendable (Double) -> Void)? = nil
     ) async throws -> [SpeakerTurn] {
 
         guard FileManager.default.fileExists(atPath: audioURL.path) else {
             throw DiarizationError.audioFileNotFound
         }
-        _ = progress // model-download progress is reported by SpeakerKit internally; reserved here.
-        return try await turns(in: try DiarizerAudioLoader.samples(from: audioURL))
+        return try await turns(in: try DiarizerAudioLoader.samples(from: audioURL), options: options, progress: progress)
     }
 
     /// Who spoke when in mono 16 kHz samples.
-    static func turns(in samples: [Float]) async throws -> [SpeakerTurn] {
-        let speakerKit: SpeakerKit
-        do {
-            speakerKit = try await SpeakerKit()
-        } catch {
-            throw DiarizationError.modelLoadFailed(error.localizedDescription)
+    static func turns(in samples: [Float], options: DiarizerOptions, progress: (@Sendable (Double) -> Void)? = nil) async throws -> [SpeakerTurn] {
+        try options.validate()
+        switch options.engine {
+        case .nemotron: return try await NemotronEngine.turns(in: samples, options: options, progress: progress)
+        case .pyannote: return try await PyannoteEngine.turns(in: samples)
         }
+    }
 
-        let result: DiarizationResult
-        do {
-            result = try await speakerKit.diarize(audioArray: samples)
-        } catch {
-            throw DiarizationError.diarizationFailed(error.localizedDescription)
-        }
-
-        return result.segments.map { segment in
-            SpeakerTurn(
-                speaker: segment.speaker.speakerId ?? -1,
-                start: Double(segment.startTime),
-                end: Double(segment.endTime)
-            )
-        }
+    /// Whether the model these options need is on this machine already.
+    /// `nil` for pyannote, whose package does not say.
+    public static func isInstalled(_ options: DiarizerOptions = DiarizerOptions()) -> Bool? {
+        options.engine == .nemotron ? NemotronEngine.isInstalled(options.profile) : nil
     }
 
     /// Applies speaker labels to an existing ``Transcript``.
@@ -80,16 +72,18 @@ public enum Diarizer {
     /// - Parameters:
     ///   - transcript: A transcript produced by either engine.
     ///   - audioURL: The audio the transcript came from.
-    ///   - progress: Optional model-download progress (0–1).
+    ///   - options: The engine and its settings.
+    ///   - progress: Optional model-download progress (0–1), for Nemotron.
     /// - Throws: ``DiarizationError``.
     /// - Returns: A ``DiarizedTranscript`` with per-segment speakers.
     public static func diarize(
         _ transcript: Transcript,
         audioURL: URL,
+        options: DiarizerOptions = DiarizerOptions(),
         progress: (@Sendable (Double) -> Void)? = nil
     ) async throws -> DiarizedTranscript {
 
-        labelled(transcript, turns: try await diarize(audioURL: audioURL, progress: progress))
+        labelled(transcript, turns: try await diarize(audioURL: audioURL, options: options, progress: progress))
     }
 
     /// Labels a ``Transcript`` from speaker turns already found: each segment

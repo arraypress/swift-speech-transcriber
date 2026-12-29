@@ -20,7 +20,8 @@ let package = Package(
             name: "WhisperTranscriber",
             targets: ["WhisperTranscriber"]
         ),
-        // Speaker diarization (SpeakerKit / pyannote) — labels who spoke when.
+        // Speaker diarization (Nemotron 3 via FluidAudio, or pyannote via
+        // SpeakerKit) — labels who spoke when.
         .library(
             name: "Diarizer",
             targets: ["Diarizer"]
@@ -42,7 +43,9 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/arraypress/swift-subtitle-kit.git", from: "0.1.0"),
         .package(url: "https://github.com/argmaxinc/argmax-oss-swift.git", from: "1.1.1"),
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", from: "0.9.1"),
+        // Recognition and diarization only: its speech synthesis and text
+        // normaliser would add a resource bundle and 8 MB nothing here uses.
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", from: "0.18.8", traits: ["Diarizer"]),
         .package(url: "https://github.com/Blaizzy/mlx-audio-swift.git", from: "0.2.1"),
         .package(url: "https://github.com/arraypress/swift-stdout-silencer.git", from: "0.1.0"),
         .package(url: "https://github.com/huggingface/swift-huggingface.git", .upToNextMajor(from: "1.0.1")),
@@ -66,6 +69,7 @@ let package = Package(
             dependencies: [
                 "SpeechTranscriber",
                 .product(name: "SpeakerKit", package: "argmax-oss-swift"),
+                .product(name: "FluidAudio", package: "FluidAudio"),
             ]
         ),
         .target(

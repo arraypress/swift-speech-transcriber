@@ -46,3 +46,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Speaker diarization (`Sources/Diarizer/`)
+
+Nemotron 3 Diarization is NVIDIA's, under the OpenMDW License 1.1. Its Core ML build
+([FluidInference/nemotron-3-diarization-coreml](https://huggingface.co/FluidInference/nemotron-3-diarization-coreml),
+the same licence) is not included in this package; it is downloaded from Hugging Face at run time and run by
+[FluidAudio](https://github.com/FluidInference/FluidAudio) (Apache License, Version 2.0). pyannote runs through
+[SpeakerKit](https://github.com/argmaxinc/argmax-oss-swift) (MIT).

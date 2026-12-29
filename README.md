@@ -11,7 +11,7 @@ Built on Apple's `SpeechAnalyzer` / `SpeechTranscriber` (macOS 26 / iOS 26). Acc
 - 🧠 **Two engines, one API** — Apple `SpeechAnalyzer` (fastest, zero-dependency) **or** Whisper via WhisperKit (accuracy + 100 languages); both return the same `Transcript`
 - 🔗 **Audio or video** — local files or remote URLs; video audio tracks are extracted automatically
 - 🔴 **Live streaming (both engines)** — Apple `audioInput` + mic, or Whisper live mic (VAD-gated); interim + final captions
-- 🗣️ **Speaker diarization** — optional `Diarizer` product (SpeakerKit / pyannote) labels who spoke when
+- 🗣️ **Speaker diarization** — optional `Diarizer` product (NVIDIA Nemotron 3 Diarization, or pyannote) labels who spoke when
 - 🌐 **Translate** — Whisper can transcribe-and-translate any language to English in one pass
 - 🔤 **Custom vocabulary** — bias recognition toward names, jargon, and commands the model would otherwise mis-hear (Apple + Whisper); a real help for proper nouns and strong accents
 - ⏱️ **Timestamped segments** — sentence-level (or word-level) timing for every line
@@ -46,7 +46,7 @@ The package vends **five library products** — depend on whichever you need:
 
 - **`SpeechTranscriber`** — the Apple `SpeechAnalyzer` engine. **Zero dependencies.**
 - **`WhisperTranscriber`** — the Whisper engine (pulls in WhisperKit). Returns the same `Transcript` type.
-- **`Diarizer`** — speaker diarization (pulls in SpeakerKit). Labels an existing `Transcript` with who spoke.
+- **`Diarizer`** — speaker diarization (pulls in FluidAudio and SpeakerKit). Labels an existing `Transcript` with who spoke.
 - **`ParakeetTranscriber`** — NVIDIA Parakeet on the Neural Engine (pulls in FluidAudio). Fast.
 - **`MLXTranscriber`** — the newest open models on the GPU (pulls in mlx-audio-swift): **Cohere Transcribe 2.0** (and its Nano), **Qwen3-ASR 1.7B** and **IBM Granite Speech 5.0**, all Apache-2.0 and ahead of Whisper large-v3 on the 2026 Open ASR leaderboard. Same `Transcript` type.
 
@@ -197,7 +197,25 @@ let turns = try await Diarizer.diarize(audioURL: url)
 // and a recording of one voice alone finds that voice among them.
 let shared = try await Diarizer.diarize(audioURLs: [a, b], reference: myVoice)
 shared.files[1].filter { $0.speaker == shared.me }
+
+// The engine and its settings
+let options = DiarizerOptions(engine: .nemotron, profile: .offline, threshold: 0.5, minimumTurn: 0.2, joinsPauses: 0.3)
+let quiet   = try await Diarizer.diarize(audioURL: url, options: DiarizerOptions(engine: .pyannote))
 ```
+
+**Nemotron 3 Diarization** (NVIDIA, 190 MB, downloaded on first use) is the default: up to eight speakers, with overlapping speech.
+**pyannote** (about 10 MB) has no limit of eight and hears more of the quiet speech in a meeting recorded from across the room.
+Measured on recordings with known answers, as the share of speech wrongly labelled, missed or invented (diarization error rate, no
+tolerance at the edges, overlap counted):
+
+| Recordings | Nemotron | pyannote |
+|---|---|---|
+| VoxConverse: 12 clips of debates, interviews and podcasts, 1 to 8 speakers | **5.6%** | 14.0% |
+| VoxConverse: 4 whole recordings, 67 minutes, 2 to 10 speakers | **5.6%** | 13.3% |
+| AMI: 4 clips of meetings, one distant microphone | 24.5% | **21.9%** |
+
+`profile` is how much Nemotron hears at a time (`offline` is the most accurate; the `small` ones are 95 MB and keep off the GPU), and
+`threshold` how sure it must be that someone is speaking.
 
 ### From a Remote URL
 

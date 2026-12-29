@@ -19,7 +19,7 @@ All return the same `Transcript` (segments, SRT/VTT/JSON export, `plainText`/`ti
 | `SpeechTranscriber` | Apple SpeechAnalyzer | ANE | ✅ | ✅ | **The default.** Zero deps, instant, locale discovery, `MicrophoneCapture` |
 | `WhisperTranscriber` | WhisperKit | GPU | ✅ | ✅ | **Accuracy tier.** `WhisperModel` tiny…largeV3Turbo, plus `translate` |
 | `ParakeetTranscriber` | FluidAudio (NVIDIA Parakeet) | ANE | ✅ | ✅ | Fast, but **accent-weak** — niche only (see below) |
-| `Diarizer` | SpeakerKit (pyannote) | — | ✅ | — | `diarize(transcript, audioURL:)` → speaker labels. File-only |
+| `Diarizer` | FluidAudio (Nemotron 3, default) or SpeakerKit (pyannote) | — | ✅ | — | `diarize(transcript, audioURL:)` → speaker labels. File-only |
 
 Deps: `argmaxinc/argmax-oss-swift` 1.0.0, `FluidInference/FluidAudio` from 0.9.1 (resolves 0.15.2).
 

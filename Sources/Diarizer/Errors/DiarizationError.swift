@@ -16,11 +16,14 @@ public enum DiarizationError: Error, LocalizedError, Equatable, Sendable {
     /// The audio could not be loaded or resampled.
     case audioLoadFailed(String)
 
-    /// The SpeakerKit models failed to load or download.
+    /// The speaker models failed to load or download.
     case modelLoadFailed(String)
 
     /// Diarization failed while processing the audio.
     case diarizationFailed(String)
+
+    /// An option is outside what it can be.
+    case badOption(String)
 
     public var errorDescription: String? {
         switch self {
@@ -32,6 +35,8 @@ public enum DiarizationError: Error, LocalizedError, Equatable, Sendable {
             return "Speaker models failed to load: \(message)"
         case .diarizationFailed(let message):
             return "Diarization failed: \(message)"
+        case .badOption(let message):
+            return message
         }
     }
 }
